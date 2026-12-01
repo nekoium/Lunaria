@@ -8,6 +8,16 @@ Lunaria is a small native Windows vision board. Drop in images, arrange them abo
 
 Press **Ctrl+Alt+L** to arrange your images. Press it again to let clicks pass through. Your board saves automatically and comes back when you next open Lunaria.
 
+## See it in use
+
+**On your desktop**
+
+![Lunaria desktop board with lake and forest photos freely arranged at different sizes and angles](assets/readme/desktop-board.png)
+
+**Above your work**
+
+![Lunaria references floating above a notes window, with corner resize handles and a rotation handle on the selected image](assets/readme/floating-references.png)
+
 ## Get started
 
 **Windows x64 · Portable · No additional application runtime required**
