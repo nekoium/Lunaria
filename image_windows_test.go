@@ -30,7 +30,6 @@ func imageTestGraphics(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		call("GdipDeleteFont", font)
 		call("GdiplusShutdown", gdiToken)
 		runtime.UnlockOSThread()
 	})

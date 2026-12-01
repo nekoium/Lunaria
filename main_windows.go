@@ -79,7 +79,6 @@ func run() error {
 		return err
 	}
 	defer call("GdiplusShutdown", gdiToken)
-	defer call("GdipDeleteFont", font)
 	defer func() {
 		for _, im := range app.images {
 			call("GdipDisposeImage", im.Bitmap)

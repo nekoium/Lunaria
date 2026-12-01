@@ -40,9 +40,8 @@ type bitmapInfo struct {
 	XPels, YPels           int32
 	Used, Important        uint32
 }
-type rectF struct{ X, Y, W, H float32 }
 
-var gdiToken, font uintptr
+var gdiToken uintptr
 var uiScale = 1.0
 var handleGap = 32.0
 
@@ -77,15 +76,6 @@ func startGraphics() error {
 	}{Version: 1}
 	if status := call("GdiplusStartup", uintptr(unsafe.Pointer(&gdiToken)), uintptr(unsafe.Pointer(&input)), 0); status != 0 {
 		return fmt.Errorf("GDI+ startup: %d", status)
-	}
-	var family uintptr
-	if call("GdipCreateFontFamilyFromName", uintptr(unsafe.Pointer(u16("Segoe UI"))), 0, uintptr(unsafe.Pointer(&family))) != 0 {
-		return fmt.Errorf("Segoe UI unavailable")
-	}
-	status := call("GdipCreateFont", family, f32(17*uiScale), 0, 2, uintptr(unsafe.Pointer(&font)))
-	call("GdipDeleteFontFamily", family)
-	if status != 0 {
-		return fmt.Errorf("font creation: %d", status)
 	}
 	return nil
 }
@@ -219,7 +209,6 @@ func (a *application) render() error {
 		if a.selected >= 0 && a.selected < len(a.images) {
 			drawHandles(graphics, a.images[a.selected])
 		}
-		drawHint(graphics, a.width, a.imports != nil && a.imports.active != nil)
 	}
 	call("GdipDeleteGraphics", graphics)
 	if a.smoke && a.smokeStage == 2 && a.selected >= 0 {
@@ -253,23 +242,6 @@ func (a *application) render() error {
 		return apiError("UpdateLayeredWindow", err)
 	}
 	return nil
-}
-
-func drawHint(graphics uintptr, width int, loading bool) {
-	var brush uintptr
-	call("GdipCreateSolidFill", 0xf5222635, uintptr(unsafe.Pointer(&brush)))
-	w := math.Min(float64(width)-48*uiScale, 1050*uiScale)
-	call("GdipFillRectangle", graphics, brush, f32(24*uiScale), f32(24*uiScale), f32(w), f32(66*uiScale))
-	call("GdipDeleteBrush", brush)
-	call("GdipCreateSolidFill", 0xfff5f6ff, uintptr(unsafe.Pointer(&brush)))
-	area := rectF{float32(40 * uiScale), float32(33 * uiScale), float32(w - 28*uiScale), float32(54 * uiScale)}
-	title := "Lunaria · Edit mode · Ctrl+Alt+L to finish"
-	if loading {
-		title += " · Adding image…"
-	}
-	text := title + "\nDrop or Ctrl+V to paste images · Drag to move · Corners to resize · Top handle to rotate · Select, then Delete to remove"
-	call("GdipDrawString", graphics, uintptr(unsafe.Pointer(u16(text))), ^uintptr(0), font, uintptr(unsafe.Pointer(&area)), 0, brush)
-	call("GdipDeleteBrush", brush)
 }
 
 func drawHandles(graphics uintptr, item *boardImage) {

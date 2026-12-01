@@ -17,7 +17,6 @@ func TestFloatingBoardModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer call("GdiplusShutdown", gdiToken)
-	defer call("GdipDeleteFont", font)
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	class := u16("Lunaria.FloatingTest")
 	wc := wndClass{Proc: syscall.NewCallback(windowProc), Instance: instance, ClassName: class}

@@ -49,7 +49,6 @@ During editing:
 
 - A semi-transparent white overlay appears behind the images. Images remain fully opaque.
 - Only the overlay animates: it fades in over 150 ms and out over 90 ms, moving quickly at first and settling gently. Editing controls appear and disappear immediately. Desktop input returns as soon as editing ends. Windows' disabled-animation preference skips the fades.
-- A visible hint tells the user that edit mode is active, in addition to the overlay.
 - The board becomes interactive and accepts clicks and drags.
 - In desktop placement, the board stays below ordinary application windows.
 - Editing may take keyboard focus. There is no requirement to preserve another application's focus.
@@ -64,13 +63,13 @@ Calling edit mode gives the editor keyboard focus so local keyboard commands wor
 
 Losing focus alone does not end edit mode. The user can open or use a non-maximized Explorer window to find and add images while editing remains open. In desktop placement, activating or maximizing an ordinary application window that covers the desktop ends edit mode.
 
-Leaving edit mode returns the board to click-through display and removes the editing overlay, hint, and handles.
+Leaving edit mode returns the board to click-through display and removes the editing overlay and handles.
 
 ## Adding images
 
 Add images through drag-and-drop, clipboard paste, or **Add Image…** in the tray menu. There is no separate import workflow.
 
-Images load one at a time while the board stays usable. Edit mode shows a short adding hint. If an image takes longer than one second, Lunaria can show a nonblocking slow-import notification once per session. Large AVIF images remain a speed exception. Closing editing while an image loads must keep editing closed when it finishes. Completed images must not interrupt an active drag.
+Images load one at a time while the board stays usable. If an image takes longer than one second, Lunaria can show a nonblocking slow-import notification once per session. Large AVIF images remain a speed exception. Closing editing while an image loads must keep editing closed when it finishes. Completed images must not interrupt an active drag.
 
 Display copies can be smaller than the originals to keep memory low; enlarging them may soften detail. The original file stays unchanged for Download.
 

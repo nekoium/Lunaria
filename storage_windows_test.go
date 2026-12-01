@@ -27,7 +27,6 @@ func TestBoardStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer call("GdiplusShutdown", gdiToken)
-	defer call("GdipDeleteFont", font)
 	dispose := func(a *application) {
 		for _, im := range a.images {
 			call("GdipDisposeImage", im.Bitmap)

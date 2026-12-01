@@ -16,7 +16,6 @@ func TestDesktopReattachHidesStaleFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer call("GdiplusShutdown", gdiToken)
-	defer call("GdipDeleteFont", font)
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	class := u16("Lunaria.DesktopPaintTest")
 	a := &application{width: 64, height: 64, selected: -1, smoke: true}

@@ -8,7 +8,7 @@ Lunaria keeps bounded display bitmaps while preserving exact originals in board 
 
 Normal file and clipboard imports run one at a time off the UI thread. The UI owns the request queue and board state, receives results through a channel, and applies results on its existing 150 ms timer. Clipboard data is copied before ownership is released. PNG encoding of clipboard bitmaps also runs in the worker. Completion waits until a drag or modal dialog ends, and preserves the current edit-mode state. Shutdown waits for the active decoder before GDI+ cleanup and removes its uncommitted stored original.
 
-The importing hint and once-per-session slow-import notification provide feedback. They do not satisfy the one-second timing goal. The bundled AVIF decoder remains a speed exception; there is no new codec dependency or installation requirement.
+The once-per-session slow-import notification provides feedback. It does not satisfy the one-second timing goal. The bundled AVIF decoder remains a speed exception; there is no new codec dependency or installation requirement.
 
 Download uses the Windows known Downloads folder, detects the real format, and creates output exclusively with numbered conflicts. Failed copies are closed and removed. Existing output is never replaced.
 

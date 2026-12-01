@@ -53,7 +53,6 @@ func TestNativeImageLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer call("GdiplusShutdown", gdiToken)
-	defer call("GdipDeleteFont", font)
 	im := image.NewNRGBA(image.Rect(0, 0, 640, 420))
 	for y := 0; y < 420; y++ {
 		for x := 0; x < 640; x++ {

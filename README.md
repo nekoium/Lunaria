@@ -98,7 +98,7 @@ Saves replace the JSON atomically. If a save fails, Lunaria reports the error an
 
 Lunaria currently supports the primary monitor only. There is no settings window or configurable shortcuts. Both global shortcuts must be available; Lunaria reports registration conflicts. Images larger than 40 megapixels are rejected.
 
-Lunaria keeps smaller display copies in memory, capped to a 1080p screen budget. Enlarging an image can make it softer; **Download** preserves the original. Images load one at a time in the background so you can keep editing. Large AVIF files can still take several seconds, with a loading hint and a notification for slow imports. Temporary memory use can rise during decoding.
+Lunaria keeps smaller display copies in memory, capped to a 1080p screen budget. Enlarging an image can make it softer; **Download** preserves the original. Images load one at a time in the background so you can keep editing. Large AVIF files can still take several seconds, with a notification for slow imports. Temporary memory use can rise during decoding.
 
 HEIC/HEIF import uses a bundled decoder and applies container rotation. HEIF files using other codecs may be unsupported. Colors remain in the source color space; ICC profiles and HDR are not converted for display.
 
