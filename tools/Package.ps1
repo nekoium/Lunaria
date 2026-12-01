@@ -18,6 +18,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
     Copy-Item 'README.md','LICENSE','THIRD_PARTY_NOTICES.txt' $folder
     Copy-Item 'assets/lunaria.png' (Join-Path $folder 'assets')
+    Copy-Item 'assets/readme' (Join-Path $folder 'assets/readme') -Recurse
     $archive = Join-Path $output "Lunaria-$Version-windows-x64.zip"
     Compress-Archive -Path $folder -DestinationPath $archive
     $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
