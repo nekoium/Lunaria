@@ -77,13 +77,18 @@ var editorForegroundWindow = func() uintptr {
 	return hwnd
 }
 
-func (a *application) desktopEditCovered(foreground uintptr) bool {
-	if a.floating || !a.editing {
-		return false
-	}
+// coveringWindow resolves the application that would hide the desktop: the editor and tray host defer to the window that was active before them.
+func (a *application) coveringWindow() uintptr { return a.resolveForeground(editorForegroundWindow()) }
+
+func (a *application) resolveForeground(foreground uintptr) uintptr {
 	if foreground == a.editor || foreground == a.host {
-		foreground = a.foregroundBeforeEdit
+		return a.foregroundBeforeEdit
 	}
+	return foreground
+}
+
+// maximizedOnPrimary reports whether a visible maximized ordinary window covers the primary monitor, the only monitor the board spans.
+func (a *application) maximizedOnPrimary(foreground uintptr) bool {
 	if foreground == 0 || foreground == a.editor || foreground == a.host || foreground == a.display {
 		return false
 	}
@@ -94,7 +99,29 @@ func (a *application) desktopEditCovered(foreground uintptr) bool {
 	visible, _, _ := user32.NewProc("IsWindowVisible").Call(foreground)
 	minimized, _, _ := user32.NewProc("IsIconic").Call(foreground)
 	zoomed, _, _ := user32.NewProc("IsZoomed").Call(foreground)
-	return visible != 0 && minimized == 0 && zoomed != 0
+	if visible == 0 || minimized != 0 || zoomed == 0 {
+		return false
+	}
+	monitor, _, _ := user32.NewProc("MonitorFromWindow").Call(foreground, 2)
+	primary, _, _ := user32.NewProc("MonitorFromPoint").Call(0, 1)
+	return monitor == primary
+}
+
+func (a *application) desktopEditCovered(foreground uintptr) bool {
+	if a.floating || !a.editing {
+		return false
+	}
+	return a.maximizedOnPrimary(a.resolveForeground(foreground))
+}
+
+// entryCovered is true when desktop edit entry would be refused behind a maximized app while the passive board is already attached and visible, so nothing needs redrawing.
+func (a *application) entryCovered() bool {
+	if a.floating || !a.maximizedOnPrimary(a.coveringWindow()) {
+		return false
+	}
+	visible, _, _ := user32.NewProc("IsWindowVisible").Call(a.display)
+	parent, _, _ := getParent.Call(a.display)
+	return visible != 0 && a.desktop != 0 && parent == a.desktop
 }
 
 func (a *application) watchEditor() {

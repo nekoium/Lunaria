@@ -27,8 +27,16 @@ func (a *application) restoreForeground() {
 
 func (a *application) setFloating(floating bool) {
 	if a.hidden || a.changing || a.floating == floating {
+		reason := "already_in_state"
+		if a.hidden {
+			reason = "hidden"
+		} else if a.changing {
+			reason = "changing"
+		}
+		logf("setFloating(%v) skipped (%s): %s", floating, reason, a.state())
 		return
 	}
+	logf("setFloating(%v): %s", floating, a.state())
 	a.stopDrag()
 	// A placement switch completes an outgoing fade in the new placement.
 	if a.editClosing {
@@ -46,8 +54,10 @@ func (a *application) setFloating(floating bool) {
 
 func (a *application) setHidden(hidden bool) {
 	if a.changing || a.hidden == hidden {
+		logf("setHidden(%v) skipped: %s", hidden, a.state())
 		return
 	}
+	logf("setHidden(%v): %s", hidden, a.state())
 	a.stopDrag()
 	a.hidden = hidden
 	if hidden {

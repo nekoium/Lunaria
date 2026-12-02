@@ -106,6 +106,11 @@ func run() error {
 	if err := app.openStorage(); err != nil {
 		return err
 	}
+	if !app.smoke {
+		diag.setDir(app.storage)
+		exe, _ := os.Executable()
+		logf("start pid=%d exe=%q screen=%dx%d", os.Getpid(), exe, app.width, app.height)
+	}
 	app.host, _, err = createWindowEx.Call(wsExToolWindow, uintptr(unsafe.Pointer(wc.ClassName)), uintptr(unsafe.Pointer(u16("Lunaria"))), wsPopup, 0, 0, 0, 0, 0, 0, instance, 0)
 	if app.host == 0 {
 		return apiError("create tray host", err)
@@ -119,11 +124,15 @@ func run() error {
 	defer func() { destroyWindow.Call(app.display); destroyWindow.Call(app.editor) }()
 	defer destroyWindow.Call(app.host)
 	dragAcceptFiles.Call(app.board, 1)
-	if r, _, e := registerHotKey.Call(app.host, 1, 0x4000|2|1, 'L'); r == 0 {
+	r1, _, e := registerHotKey.Call(app.host, 1, 0x4000|2|1, 'L')
+	logf("RegisterHotKey id=1 Ctrl+Alt+L ok=%v err=%v", r1 != 0, e)
+	if r1 == 0 {
 		return apiError("Ctrl+Alt+L is unavailable; close the conflicting application and try again", e)
 	}
 	defer unregisterHotKey.Call(app.host, 1)
-	if r, _, e := registerHotKey.Call(app.host, 2, 0x4000|2|1|4, 'L'); r == 0 {
+	r2, _, e := registerHotKey.Call(app.host, 2, 0x4000|2|1|4, 'L')
+	logf("RegisterHotKey id=2 Ctrl+Alt+Shift+L ok=%v err=%v", r2 != 0, e)
+	if r2 == 0 {
 		return apiError("Ctrl+Alt+Shift+L is unavailable; close the conflicting application and try again", e)
 	}
 	defer unregisterHotKey.Call(app.host, 2)
@@ -233,8 +242,15 @@ func (a *application) attach() error {
 
 func (a *application) setEdit(edit bool) {
 	if a.hidden || a.changing || a.editing == edit {
+		logf("setEdit(%v) skipped: %s", edit, a.state())
 		return
 	}
+	if edit && a.entryCovered() {
+		// Nothing to show behind a maximized app; leave the visible desktop board untouched.
+		logf("setEdit(true) skipped: covered by %s", windowDescription(a.coveringWindow()))
+		return
+	}
+	logf("setEdit(%v): %s", edit, a.state())
 	a.stopDrag()
 	from := 0.0
 	if a.editing || a.editClosing {
@@ -287,6 +303,7 @@ func (a *application) finishEdit() {
 }
 
 func (a *application) failRender(err error) {
+	logf("failRender: %v (%s)", err, a.state())
 	user32.NewProc("KillTimer").Call(a.host, 3)
 	a.editFadeStart = time.Time{}
 	a.editClosing = false
@@ -394,6 +411,7 @@ func (a *application) createTrayMenu() uintptr {
 
 func (a *application) trayMenu() {
 	a.dialog = true
+	logf("trayMenu open: %s", a.state())
 	defer func() { a.dialog = false }()
 	menu := a.createTrayMenu()
 	defer destroyMenu.Call(menu)
@@ -403,6 +421,7 @@ func (a *application) trayMenu() {
 	setForegroundWindow.Call(a.host)
 	command, _, _ := trackPopupMenu.Call(menu, 0x100|2, signed(p.X), signed(p.Y), 0, a.host, 0)
 	postMessage.Call(a.host, 0, 0, 0)
+	logf("trayMenu closed command=%d: %s", command, a.state())
 	switch command {
 	case 1:
 		a.chooseFile()
@@ -527,6 +546,8 @@ func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 			return 0
 		}
 	case wmHotKey:
+		foreground, _, _ := getForegroundWindow.Call()
+		logf("WM_HOTKEY id=%d %s foreground=%s", wparam, a.state(), windowDescription(foreground))
 		if wparam == 1 {
 			a.setEdit(!a.editing)
 		} else if wparam == 2 {
@@ -625,6 +646,7 @@ func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case wmDisplayChange:
+		logf("WM_DISPLAYCHANGE %dx%d: %s", lparam&0xffff, lparam>>16&0xffff, a.state())
 		a.setEdit(false)
 		if a.editClosing {
 			user32.NewProc("KillTimer").Call(a.host, 3)
@@ -636,6 +658,7 @@ func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		postMessage.Call(a.host, wmRecover, 0, 0)
 		return 0
 	case wmRecover:
+		logf("wmRecover: %s", a.state())
 		if !a.editing && !a.editClosing {
 			if err := a.showBoard(); err != nil {
 				a.failRender(err)
