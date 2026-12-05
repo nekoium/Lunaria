@@ -46,6 +46,10 @@ func TestPasteClipboard(t *testing.T) {
 		t.Fatal(apiError("create clipboard owner", err))
 	}
 	defer destroyWindow.Call(owner)
+	if ok, _, err := user32.NewProc("OpenClipboard").Call(owner); ok == 0 {
+		t.Skipf("private window-station clipboard is unavailable: %v", err)
+	}
+	user32.NewProc("CloseClipboard").Call()
 	imageTestGraphics(t)
 	a := &application{board: owner}
 	screen := point{X: -45, Y: 23}
@@ -58,14 +62,14 @@ func TestPasteClipboard(t *testing.T) {
 	if got := (&application{}).boardPosition(screen); got != nil {
 		t.Fatalf("invalid board should use fallback, got %v", got)
 	}
-	set := func(format uintptr, data []byte) {
+	set := func(owner, format uintptr, data []byte) {
 		t.Helper()
 		if ok, _, err := user32.NewProc("OpenClipboard").Call(owner); ok == 0 {
-			t.Fatal(err)
+			t.Fatal(apiError("open fixture clipboard", err))
 		}
 		defer user32.NewProc("CloseClipboard").Call()
 		if ok, _, err := user32.NewProc("EmptyClipboard").Call(); ok == 0 {
-			t.Fatal(err)
+			t.Fatal(apiError("empty fixture clipboard", err))
 		}
 		handle, _, err := kernel32.NewProc("GlobalAlloc").Call(2, uintptr(len(data)))
 		if handle == 0 {
@@ -80,7 +84,7 @@ func TestPasteClipboard(t *testing.T) {
 		kernel32.NewProc("GlobalUnlock").Call(handle)
 		if ok, _, err := user32.NewProc("SetClipboardData").Call(format, handle); ok == 0 {
 			kernel32.NewProc("GlobalFree").Call(handle)
-			t.Fatal(err)
+			t.Fatal(apiError("set fixture clipboard", err))
 		}
 	}
 	pngFormat, _, _ := user32.NewProc("RegisterClipboardFormatW").Call(uintptr(unsafe.Pointer(u16("PNG"))))
@@ -132,7 +136,9 @@ func TestPasteClipboard(t *testing.T) {
 				name = tc.name + "/cursor"
 			}
 			t.Run(name, func(t *testing.T) {
-				set(tc.format, tc.data)
+				bindClipboardDesktop(t, desktop)
+				owner := clipboardTestOwner(t)
+				set(owner, tc.format, tc.data)
 				a := &application{board: owner, editor: owner, width: 1000, height: 800, editing: true, selected: -1, storage: t.TempDir()}
 				err := a.pasteClipboard(position)
 				defer func() {
@@ -193,7 +199,7 @@ func TestPasteClipboard(t *testing.T) {
 					}
 				}
 				// Replacing the clipboard must not invalidate the imported bitmap.
-				set(13, []byte{'x', 0, 0, 0})
+				set(owner, 13, []byte{'x', 0, 0, 0})
 				var width, height uint32
 				call("GdipGetImageWidth", a.images[0].Bitmap, uintptr(unsafe.Pointer(&width)))
 				call("GdipGetImageHeight", a.images[0].Bitmap, uintptr(unsafe.Pointer(&height)))
@@ -239,7 +245,9 @@ func TestPasteClipboard(t *testing.T) {
 		{"queued DIB", 8, dib, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			set(tc.format, tc.data)
+			bindClipboardDesktop(t, desktop)
+			owner := clipboardTestOwner(t)
+			set(owner, tc.format, tc.data)
 			a := &application{board: owner, editor: owner, width: 1000, height: 800, editing: true, selected: -1, storage: t.TempDir(), imports: &imageImports{}}
 			defer func() {
 				a.stopImports()
@@ -255,7 +263,7 @@ func TestPasteClipboard(t *testing.T) {
 				t.Fatal("paste decoded synchronously")
 			}
 			// Clipboard ownership can change as soon as paste returns.
-			set(13, []byte{'x', 0, 0, 0})
+			set(owner, 13, []byte{'x', 0, 0, 0})
 			a.editing = false
 			drainImports(t, a)
 			if len(a.images) != tc.count || a.editing {
@@ -274,6 +282,232 @@ func TestPasteClipboard(t *testing.T) {
 			}
 		})
 	}
+	t.Run("copy and cut shortcuts", func(t *testing.T) {
+		bindClipboardDesktop(t, desktop)
+		owner := clipboardTestOwner(t)
+		previousApp := app
+		defer func() { app = previousApp }()
+		var previousKeys [256]byte
+		user32.NewProc("GetKeyboardState").Call(uintptr(unsafe.Pointer(&previousKeys[0])))
+		defer user32.NewProc("SetKeyboardState").Call(uintptr(unsafe.Pointer(&previousKeys[0])))
+		key := func(hwnd, code uintptr, ctrl bool) {
+			t.Helper()
+			var keys [256]byte
+			if ctrl {
+				keys[0x11] = 0x80
+			}
+			if ok, _, err := user32.NewProc("SetKeyboardState").Call(uintptr(unsafe.Pointer(&keys[0]))); ok == 0 {
+				t.Fatal(err)
+			}
+			windowProc(hwnd, wmKeyDown, code, 0)
+		}
+		get := func(format uintptr) []byte {
+			t.Helper()
+			if ok, _, err := user32.NewProc("OpenClipboard").Call(owner); ok == 0 {
+				t.Fatal(err)
+			}
+			defer user32.NewProc("CloseClipboard").Call()
+			handle, _, err := user32.NewProc("GetClipboardData").Call(format)
+			if handle == 0 {
+				t.Fatal(err)
+			}
+			size, _, _ := kernel32.NewProc("GlobalSize").Call(handle)
+			memory, _, err := kernel32.NewProc("GlobalLock").Call(handle)
+			if memory == 0 {
+				t.Fatal(err)
+			}
+			defer kernel32.NewProc("GlobalUnlock").Call(handle)
+			data := make([]byte, int(size))
+			kernel32.NewProc("RtlMoveMemory").Call(uintptr(unsafe.Pointer(&data[0])), memory, size)
+			return data
+		}
+		a := &application{board: owner, editor: owner, width: 1000, height: 800, editing: true, selected: 0, storage: t.TempDir()}
+		app = a
+		item, err := a.importImage(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.X, item.Y, item.W, item.H, item.Angle = 321, 212, 400, 200, 37
+		a.images = []*boardImage{item}
+		defer func() {
+			for _, item := range a.images {
+				call("GdipDisposeImage", item.Bitmap)
+			}
+		}()
+		if err := a.saveBoard(); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(filepath.Join(a.storage, "board.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sentinel := []byte{'x', 0, 0, 0}
+		set(owner, 13, sentinel)
+		for _, code := range []uintptr{'C', 'X'} {
+			key(owner, code, false)
+			key(owner+1, code, true)
+			a.editing = false
+			key(owner, code, true)
+			a.editing = true
+			a.selected = -1
+			key(owner, code, true)
+			a.selected = len(a.images)
+			key(owner, code, true)
+			a.selected = 0
+			if len(a.images) != 1 || !bytes.Equal(get(13), sentinel) {
+				t.Fatal("copy/cut without an editable selected image changed the board or clipboard")
+			}
+		}
+		key(owner, 'C', true)
+		drainCopies(t, a)
+		if available, _, _ := user32.NewProc("IsClipboardFormatAvailable").Call(cfHDrop); available != 0 {
+			t.Fatal("copy published CF_HDROP instead of image formats only")
+		}
+		if len(a.images) != 1 || a.selected != 0 || a.images[0] != item || item.W != 400 || item.Angle != 37 {
+			t.Fatal("copy changed the selected image")
+		}
+		after, err := os.ReadFile(filepath.Join(a.storage, "board.json"))
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("copy changed saved board: %v", err)
+		}
+		copiedPNG := get(pngFormat)
+		copied, err := png.Decode(bytes.NewReader(copiedPNG))
+		if err != nil || copied.Bounds() != im.Bounds() || color.NRGBAModel.Convert(copied.At(0, 0)) != im.NRGBAAt(0, 0) {
+			t.Fatalf("copy lost original dimensions, pixels, or alpha: %v", err)
+		}
+		dib := get(cfDIBV5)
+		if len(dib) < 124+4*2*4 || binary.LittleEndian.Uint32(dib[4:]) != 4 || int32(binary.LittleEndian.Uint32(dib[8:])) != -2 || !bytes.Equal(dib[124:128], []byte{10, 30, 240, 128}) {
+			t.Fatal("Windows bitmap fallback lost dimensions, orientation, or straight alpha")
+		}
+		locked, release, closed := make(chan error), make(chan struct{}), make(chan struct{})
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			thread, _, _ := kernel32.NewProc("GetCurrentThreadId").Call()
+			previousDesktop, _, _ := user32.NewProc("GetThreadDesktop").Call(thread)
+			if ok, _, err := user32.NewProc("SetThreadDesktop").Call(desktop); ok == 0 {
+				locked <- apiError("use private clipboard desktop", err)
+				return
+			}
+			defer user32.NewProc("SetThreadDesktop").Call(previousDesktop)
+			other, _, err := createWindowEx.Call(0, uintptr(unsafe.Pointer(u16("STATIC"))), 0, wsPopup, 0, 0, 10, 10, 0, 0, 0, 0)
+			if other == 0 {
+				locked <- apiError("create clipboard lock owner", err)
+				return
+			}
+			defer destroyWindow.Call(other)
+			if ok, _, err := user32.NewProc("OpenClipboard").Call(other); ok == 0 {
+				locked <- apiError("lock test clipboard", err)
+				return
+			}
+			locked <- nil
+			<-release
+			user32.NewProc("CloseClipboard").Call()
+			close(closed)
+		}()
+		if err := <-locked; err != nil {
+			t.Fatal(err)
+		}
+		copyErr := a.copySelected(true)
+		drainCopies(t, a)
+		close(release)
+		<-closed
+		if copyErr != nil || len(a.images) != 1 || a.selected != 0 || !bytes.Equal(get(pngFormat), copiedPNG) {
+			t.Fatalf("cut with a busy clipboard: err=%v images=%d selected=%d", copyErr, len(a.images), a.selected)
+		}
+		// Cutting while dragging must release capture and persist the removal.
+		a.drag = "move"
+		key(owner, 'X', true)
+		drainCopies(t, a)
+		if available, _, _ := user32.NewProc("IsClipboardFormatAvailable").Call(cfHDrop); available != 0 {
+			t.Fatal("cut published CF_HDROP instead of image formats only")
+		}
+		if len(a.images) != 0 || a.selected != -1 || a.drag != "" || !a.editing {
+			t.Fatal("cut did not remove the selected image and finish its drag")
+		}
+		if _, err := os.Stat(filepath.Join(a.storage, "images", item.File)); !os.IsNotExist(err) {
+			t.Fatalf("cut left the stored image behind: %v", err)
+		}
+		restored := &application{storage: a.storage}
+		if err := restored.loadBoard(); err != nil || len(restored.images) != 0 {
+			t.Fatalf("cut removal did not survive restart: %v", err)
+		}
+		if !bytes.Equal(get(pngFormat), copiedPNG) {
+			t.Fatal("cut image depended on the removed source file")
+		}
+		if err := a.pasteClipboard(&vector{400, 300}); err != nil || len(a.images) != 1 {
+			t.Fatalf("cannot paste the cut image: %v", err)
+		}
+		// A failed source read must preserve both the image and the existing clipboard.
+		if err := os.Remove(filepath.Join(a.storage, "images", a.images[0].File)); err != nil {
+			t.Fatal(err)
+		}
+		set(owner, 13, sentinel)
+		if err := a.copySelected(true); err == nil || len(a.images) != 1 || a.selected != 0 || !bytes.Equal(get(13), sentinel) {
+			t.Fatal("failed cut changed the board or clipboard")
+		}
+	})
+	t.Run("copy full resolution and in-memory images", func(t *testing.T) {
+		bindClipboardDesktop(t, desktop)
+		owner := clipboardTestOwner(t)
+		large := image.NewNRGBA(image.Rect(0, 0, 1600, 900))
+		large.SetNRGBA(1599, 899, color.NRGBA{R: 40, G: 160, B: 240, A: 128})
+		var data bytes.Buffer
+		if err := png.Encode(&data, large); err != nil {
+			t.Fatal(err)
+		}
+		for _, storage := range []string{t.TempDir(), ""} {
+			a := &application{board: owner, editor: owner, editing: true, selected: 0, storage: storage}
+			item, err := a.importReader(bytes.NewReader(data.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer call("GdipDisposeImage", item.Bitmap)
+			a.images = []*boardImage{item}
+			var width, height uint32
+			call("GdipGetImageWidth", item.Bitmap, uintptr(unsafe.Pointer(&width)))
+			call("GdipGetImageHeight", item.Bitmap, uintptr(unsafe.Pointer(&height)))
+			if width >= 1600 || height >= 900 {
+				t.Fatal("fixture did not exercise downsampling")
+			}
+			if err := a.copySelected(false); err != nil {
+				t.Fatal(err)
+			}
+			drainCopies(t, a)
+			if ok, _, err := user32.NewProc("OpenClipboard").Call(owner); ok == 0 {
+				t.Fatal(err)
+			}
+			handle, _, _ := user32.NewProc("GetClipboardData").Call(pngFormat)
+			size, _, _ := kernel32.NewProc("GlobalSize").Call(handle)
+			memory, _, _ := kernel32.NewProc("GlobalLock").Call(handle)
+			if memory == 0 {
+				user32.NewProc("CloseClipboard").Call()
+				t.Fatal("cannot read copied PNG")
+			}
+			copied := make([]byte, int(size))
+			kernel32.NewProc("RtlMoveMemory").Call(uintptr(unsafe.Pointer(&copied[0])), memory, size)
+			kernel32.NewProc("GlobalUnlock").Call(handle)
+			bitmap, _, _ := user32.NewProc("GetClipboardData").Call(cfBitmap)
+			user32.NewProc("CloseClipboard").Call()
+			if bitmap == 0 {
+				t.Fatal("copy is unavailable to standard Windows bitmap consumers")
+			}
+			im, err := png.Decode(bytes.NewReader(copied))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := image.Rect(0, 0, int(width), int(height))
+			if storage != "" {
+				want = large.Bounds()
+				if color.NRGBAModel.Convert(im.At(1599, 899)) != large.NRGBAAt(1599, 899) {
+					t.Fatal("copy lost full-resolution pixels or alpha")
+				}
+			}
+			if im.Bounds() != want {
+				t.Fatalf("copied bounds = %v, want %v", im.Bounds(), want)
+			}
+		}
+	})
 	for _, position := range []*vector{nil, {137, -29}} {
 		a := &application{board: owner, width: 1000, height: 800, editing: true}
 		item, err := loadImage(path)

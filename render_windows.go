@@ -97,7 +97,7 @@ func defaultImageBounds() (int, int) {
 	return int(float64(min(metric(0), 1920)) * 0.55), int(float64(min(metric(1), 1080)) * 0.55)
 }
 
-func readImage(file io.ReadSeeker) (*boardImage, error) {
+func decodeImage(file io.ReadSeeker) (image.Image, error) {
 	cfg, format, err := image.DecodeConfig(file)
 	if err != nil {
 		return nil, err
@@ -131,11 +131,20 @@ func readImage(file io.ReadSeeker) (*boardImage, error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
 		return nil, fmt.Errorf("image exceeds the prototype's 40 megapixel limit")
 	}
+	return decoded, nil
+}
+
+func readImage(file io.ReadSeeker) (*boardImage, error) {
+	decoded, err := decodeImage(file)
+	if err != nil {
+		return nil, err
+	}
+	bounds := decoded.Bounds()
 	maxW, maxH := defaultImageBounds()
-	w, h := fitSize(cfg.Width, cfg.Height, maxW, maxH)
+	w, h := fitSize(bounds.Dx(), bounds.Dy(), maxW, maxH)
 	pixels := make([]byte, w*h*4)
 	rgba := &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
-	if w == cfg.Width && h == cfg.Height {
+	if w == bounds.Dx() && h == bounds.Dy() {
 		draw.Draw(rgba, rgba.Bounds(), decoded, bounds.Min, draw.Src)
 	} else {
 		xdraw.BiLinear.Scale(rgba, rgba.Bounds(), decoded, bounds, xdraw.Src, nil)
@@ -151,6 +160,73 @@ func readImage(file io.ReadSeeker) (*boardImage, error) {
 		return nil, fmt.Errorf("create image: %d", status)
 	}
 	return item, nil
+}
+
+type sceneImage struct {
+	bitmap            uintptr
+	X, Y, W, H, Angle float64
+}
+
+type boardScene struct {
+	width, height int
+	images        []sceneImage
+	pixels        []byte
+}
+
+// drawImageScene reuses the expensive transformed image layer across mode changes and fades.
+func (a *application) drawImageScene(graphics uintptr) error {
+	if len(a.images) == 0 {
+		a.scene = nil
+		return nil
+	}
+	scene := a.scene
+	valid := scene != nil && scene.width == a.width && scene.height == a.height && len(scene.images) == len(a.images)
+	if valid {
+		for i, item := range a.images {
+			if scene.images[i] != (sceneImage{item.Bitmap, item.X, item.Y, item.W, item.H, item.Angle}) {
+				valid = false
+				break
+			}
+		}
+	}
+	if !valid {
+		scene = &boardScene{width: a.width, height: a.height, pixels: make([]byte, a.width*a.height*4)}
+		for _, item := range a.images {
+			scene.images = append(scene.images, sceneImage{item.Bitmap, item.X, item.Y, item.W, item.H, item.Angle})
+		}
+	}
+	var bitmap uintptr
+	if status := call("GdipCreateBitmapFromScan0", uintptr(a.width), uintptr(a.height), uintptr(a.width*4), 0xe200b, uintptr(unsafe.Pointer(&scene.pixels[0])), uintptr(unsafe.Pointer(&bitmap))); status != 0 {
+		return fmt.Errorf("create image layer: %d", status)
+	}
+	defer call("GdipDisposeImage", bitmap)
+	defer runtime.KeepAlive(scene.pixels)
+	if !valid {
+		var layer uintptr
+		if status := call("GdipGetImageGraphicsContext", bitmap, uintptr(unsafe.Pointer(&layer))); status != 0 {
+			return fmt.Errorf("create image layer renderer: %d", status)
+		}
+		call("GdipSetSmoothingMode", layer, 4)
+		call("GdipSetInterpolationMode", layer, 7)
+		call("GdipSetPixelOffsetMode", layer, 4)
+		for _, item := range a.images {
+			call("GdipResetWorldTransform", layer)
+			call("GdipTranslateWorldTransform", layer, f32(item.X), f32(item.Y), 0)
+			call("GdipRotateWorldTransform", layer, f32(item.Angle), 0)
+			status := call("GdipDrawImageRectI", layer, item.Bitmap, signed(int32(-item.W/2)), signed(int32(-item.H/2)), uintptr(int(item.W)), uintptr(int(item.H)))
+			runtime.KeepAlive(item.Pixels)
+			if status != 0 {
+				call("GdipDeleteGraphics", layer)
+				return fmt.Errorf("draw image layer: %d", status)
+			}
+		}
+		call("GdipDeleteGraphics", layer)
+		a.scene = scene
+	}
+	if status := call("GdipDrawImageRectI", graphics, bitmap, 0, 0, uintptr(a.width), uintptr(a.height)); status != 0 {
+		return fmt.Errorf("draw cached image layer: %d", status)
+	}
+	return nil
 }
 
 func (a *application) render() error {
@@ -196,15 +272,10 @@ func (a *application) render() error {
 		alpha := math.Max(1, math.Round(144*progress))
 		call("GdipGraphicsClear", graphics, uintptr(uint32(alpha)<<24|0xe8ebf5))
 	}
-	for _, item := range a.images {
-		call("GdipResetWorldTransform", graphics)
-		call("GdipTranslateWorldTransform", graphics, f32(item.X), f32(item.Y), 0)
-		call("GdipRotateWorldTransform", graphics, f32(item.Angle), 0)
-		// Draw the entire source bitmap into the transformed destination rectangle.
-		call("GdipDrawImageRectI", graphics, item.Bitmap, signed(int32(-item.W/2)), signed(int32(-item.H/2)), uintptr(int(item.W)), uintptr(int(item.H)))
-		runtime.KeepAlive(item.Pixels)
+	if err := a.drawImageScene(graphics); err != nil {
+		call("GdipDeleteGraphics", graphics)
+		return err
 	}
-	call("GdipResetWorldTransform", graphics)
 	if a.editing {
 		if a.selected >= 0 && a.selected < len(a.images) {
 			drawHandles(graphics, a.images[a.selected])

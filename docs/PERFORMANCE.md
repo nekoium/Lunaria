@@ -6,6 +6,10 @@ Lunaria keeps bounded display bitmaps while preserving exact originals in board 
 
 `readImage` reduces decoded pixels before constructing the retained BGRA buffer and GDI+ bitmap. `loadImage` releases unused decoder memory to Windows after decoding. This reduces retained memory, but does not eliminate the full-resolution decoding peak.
 
+The renderer also retains one transparent composition of the current board at screen resolution. Edit entry/exit, overlay fades, and selection-handle redraws reuse it; changes to image identity, order, geometry, or screen dimensions rebuild it. This avoids repeating expensive transformed high-quality image drawing on every fade frame. The layer adds four bytes per screen pixel (15.6 MiB at 2560 × 1600) and is released on an empty board. Earlier memory measurements below predate this layer.
+
+A private-desktop regression fixture with 20 overlapping, rotated references at 2560 × 1600 reproduced a 502 ms edit-entry redraw and 5.2 seconds for ten fade redraws before caching. With the cached image layer, entry measured 16.5 ms, exit 15.3 ms, and ten fade redraws 134 ms. The first composition still took about 494 ms; image content edits also require recomposition. These measurements isolate rendering and do not establish foreground activation latency or subjective smoothness on every board.
+
 Normal file and clipboard imports run one at a time off the UI thread. The UI owns the request queue and board state, receives results through a channel, and applies results on its existing 150 ms timer. Clipboard data is copied before ownership is released. PNG encoding of clipboard bitmaps also runs in the worker. Completion waits until a drag or modal dialog ends, and preserves the current edit-mode state. Shutdown waits for the active decoder before GDI+ cleanup and removes its uncommitted stored original.
 
 The once-per-session slow-import notification provides feedback. It does not satisfy the one-second timing goal. The bundled AVIF decoder remains a speed exception; there is no new codec dependency or installation requirement.

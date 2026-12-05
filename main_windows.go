@@ -20,8 +20,10 @@ type application struct {
 	display, editor                    uintptr
 	width, height                      int
 	images                             []*boardImage
+	scene                              *boardScene
 	storage                            string
 	imports                            *imageImports
+	copies                             *imageCopies
 	selected                           int
 	editing, changing, dialog          bool
 	floating, hidden                   bool
@@ -123,6 +125,7 @@ func run() error {
 	app.display = app.board
 	defer func() { destroyWindow.Call(app.display); destroyWindow.Call(app.editor) }()
 	defer destroyWindow.Call(app.host)
+	defer app.stopCopies()
 	dragAcceptFiles.Call(app.board, 1)
 	r1, _, e := registerHotKey.Call(app.host, 1, 0x4000|2|1, 'L')
 	logf("RegisterHotKey id=1 Ctrl+Alt+L ok=%v err=%v", r1 != 0, e)
@@ -527,6 +530,29 @@ func (a *application) stopDrag() {
 	}
 }
 
+func (a *application) removeSelected() {
+	a.removeImage(a.selected)
+}
+
+func (a *application) removeImage(index int) {
+	if index < 0 || index >= len(a.images) {
+		return
+	}
+	a.stopDrag()
+	removed := a.images[index]
+	call("GdipDisposeImage", removed.Bitmap)
+	a.images = append(a.images[:index], a.images[index+1:]...)
+	if a.selected == index {
+		a.selected = -1
+	} else if a.selected > index {
+		a.selected--
+	}
+	if a.persistBoard() && a.storage != "" {
+		os.Remove(filepath.Join(a.storage, "images", removed.File))
+	}
+	a.redraw()
+}
+
 func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 	a := app
 	if a == nil {
@@ -569,23 +595,22 @@ func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmKeyDown:
 		if hwnd == a.board && a.editing {
-			ctrl, _, _ := getAsyncKeyState.Call(0x11)
-			if wparam == 'V' && ctrl&0x8000 != 0 {
-				a.paste()
+			ctrl, _, _ := user32.NewProc("GetKeyState").Call(0x11)
+			if ctrl&0x8000 != 0 {
+				switch wparam {
+				case 'V':
+					a.paste()
+				case 'C', 'X':
+					if err := a.copySelected(wparam == 'X'); err != nil {
+						logf("clipboard copy/cut failed: %v", err)
+					}
+				}
 			}
 			if wparam == 0x1b || (wparam == 9 && ctrl&0x8000 != 0) {
 				a.setEdit(false)
 			}
-			if wparam == 0x2e && a.selected >= 0 {
-				a.stopDrag()
-				removed := a.images[a.selected]
-				call("GdipDisposeImage", removed.Bitmap)
-				a.images = append(a.images[:a.selected], a.images[a.selected+1:]...)
-				a.selected = -1
-				if a.persistBoard() && a.storage != "" {
-					os.Remove(filepath.Join(a.storage, "images", removed.File))
-				}
-				a.redraw()
+			if wparam == 0x2e {
+				a.removeSelected()
 			}
 		}
 		return 0
@@ -684,6 +709,7 @@ func windowProc(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 			a.smokeTick()
 			return 0
 		}
+		a.copyTick()
 		a.importTick()
 		a.watchEditor()
 		if !a.hidden && !a.editing && !a.editClosing && !a.changing {

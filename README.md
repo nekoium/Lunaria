@@ -22,7 +22,7 @@ Press **Ctrl+Alt+L** to arrange your images. Press it again to let clicks pass t
 
 **Windows x64 · Portable · No additional application runtime required**
 
-Download [Lunaria 0.1.3](https://github.com/nekoium/Lunaria/releases/tag/0.1.3), extract the ZIP, and run `Lunaria/Lunaria.exe`. Quit any older instance through its notification-area menu before replacing it. The executable is unsigned.
+Download [Lunaria 0.1.4](https://github.com/nekoium/Lunaria/releases/tag/0.1.4), extract the ZIP, and run `Lunaria/Lunaria.exe`. Quit any older instance through its notification-area menu before replacing it. The executable is unsigned.
 
 Lunaria stays in the notification area. If Windows hides its icon, look under the overflow arrow. Click the icon to toggle editing, or right-click for image import, board placement, **Hide Lunaria**, **Start at login**, and Quit.
 
@@ -50,7 +50,7 @@ go build -trimpath -ldflags "-H windowsgui -s -w" -o Lunaria.exe .
 
 Press **Ctrl+Alt+L** to enter edit mode. Drop image files onto the board, press **Ctrl+V** to paste copied files or clipboard images, or choose **Add Image…** from the tray menu.
 
-Click an image to select it and bring it to the front. Drag its body to move it, a corner to resize it, or the handle above it to rotate it. Rotation snaps near quarter turns. Press **Delete** to remove the selected image.
+Click an image to select it and bring it to the front. Drag its body to move it, a corner to resize it, or the handle above it to rotate it. Rotation snaps near quarter turns. Press **Ctrl+C** to copy the selected image, **Ctrl+X** to cut it, or **Delete** to remove it. Copy and cut put the full-resolution image on the clipboard, preserving transparency; board size and rotation do not change the copied image. PNG sources keep their original bytes. Copy and cut publish image formats only, so image-aware apps receive image data. Preparation runs in the background, so you can keep editing or hide the board. Cut removes its image after the clipboard is ready; repeated shortcuts keep the latest request. Paste it into Lunaria or another image-aware app with **Ctrl+V** once copying finishes.
 
 PNG, JPEG, GIF, WebP, AVIF, HEIC, HEIF, BMP, and TIFF are supported. Animated or multipage images show their first frame or page; HEIC uses the primary image or first sequence frame. Lunaria reads the file contents, so an AVIF downloaded with a `.jpg` name still opens. No Windows image codec installation is needed.
 
@@ -85,6 +85,8 @@ This creates only a per-user `Lunaria` value under `HKEY_CURRENT_USER\Software\M
 | Hide or show the board | Check or uncheck tray menu **Hide Lunaria** |
 | Add images | Drop files in edit mode, or tray menu **Add Image…** |
 | Paste images | **Ctrl+V** in edit mode |
+| Copy the selected image | **Ctrl+C** in edit mode |
+| Cut the selected image | **Ctrl+X** in edit mode |
 | Select and bring an image to the front | Left-click the image |
 | Move / resize / rotate | Drag the body / a corner / the handle above the image |
 | Remove the selected image | **Delete** |
@@ -106,7 +108,7 @@ Saves replace the JSON atomically. If a save fails, Lunaria reports the error an
 
 ## Current limits
 
-Lunaria currently supports the primary monitor only. There is no settings window or configurable shortcuts. Both global shortcuts must be available; Lunaria reports registration conflicts. Images larger than 40 megapixels are rejected.
+Lunaria currently supports the primary monitor only. There is no settings window, configurable shortcuts, or undo/redo history. A cut image remains on the clipboard for pasting. Both global shortcuts must be available; Lunaria reports registration conflicts. Images larger than 40 megapixels are rejected.
 
 Lunaria keeps smaller display copies in memory, capped to a 1080p screen budget. Enlarging an image can make it softer; **Download** preserves the original. Images load one at a time in the background so you can keep editing. Large AVIF files can still take several seconds, with a notification for slow imports. Temporary memory use can rise during decoding.
 
