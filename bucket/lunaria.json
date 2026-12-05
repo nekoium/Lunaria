@@ -1,12 +1,12 @@
 {
-    "version": "0.1.3",
+    "version": "0.1.4",
     "description": "Keep your inspiration in sight. A native Windows desktop and floating vision board.",
     "homepage": "https://github.com/nekoium/Lunaria",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/nekoium/Lunaria/releases/download/0.1.3/Lunaria-0.1.3-windows-x64.zip",
-            "hash": "5bbb93a8e9f5ae7398207b0c403dfa69588a36fe806aaac50212f253b9793a21"
+            "url": "https://github.com/nekoium/Lunaria/releases/download/0.1.4/Lunaria-0.1.4-windows-x64.zip",
+            "hash": "27d7542e157c33060c3bab6cdb48f15f42e4b19a202194f467d67b5474334287"
         }
     },
     "extract_dir": "Lunaria",
