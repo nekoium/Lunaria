@@ -4,7 +4,7 @@
 
 A reference image, a place you want to visit, a little reminder of what you're working toward. Put it on your desktop instead of leaving it in a folder.
 
-Lunaria is a small native Windows vision board. Drop in images, arrange them above your wallpaper, and get back to work. Your desktop icons still work. Float the board above another app to keep references beside your work.
+Lunaria is a small native desktop vision board for Windows and [macOS](#macos-source-build). Drop in images, arrange them above your wallpaper, and get back to work. Your desktop icons still work. Float the board above another app to keep references beside your work.
 
 Press **Ctrl+Alt+L** to arrange your images. Press it again to let clicks pass through. Your board saves automatically and comes back when you next open Lunaria.
 
@@ -45,6 +45,16 @@ Install Go 1.26.4 or later, then run from this folder on Windows:
 go build -trimpath -ldflags "-H windowsgui -s -w" -o Lunaria.exe .
 .\Lunaria.exe
 ```
+
+### macOS source build
+
+On macOS 13 or later with Xcode installed, run `bash macOS/build.sh`, then open `.tmp/macOS/Lunaria.app`. This is a local, ad-hoc signed build, not a notarized release. Move the app to a stable location before enabling **Start at login**; macOS may require approval in System Settings.
+
+Click the menu bar icon or press **Control+Option+L** to edit. **Control+Option+Shift+L** toggles floating. Right-click or Control-click the icon for the menu. Use **Command+V/C/X** for paste/copy/cut. Click outside the images to deselect, and press Escape to finish. The board uses the primary screen. Desktop coverage detection uses the front app's visible window bounds, not its zoom state; full-screen Spaces, Stage Manager and other floating windows can affect placement.
+
+The Mac app uses Image I/O, so format support depends on macOS. Images remain local under `~/Library/Application Support/Lunaria/`. To move a board between platforms, quit both apps, back up both folders, and copy `board.json` and `images` together to an empty destination. Coordinates are preserved numerically (Mac points, Windows pixels); different screen sizes can put images off-screen. There is no automatic sync.
+
+The remaining instructions describe Windows.
 
 ## Make it your board
 

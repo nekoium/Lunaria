@@ -43,6 +43,12 @@ Keep visible checks brief and announced. Do not minimize or rearrange the user's
 
 Startup registration tests use an isolated per-process registry key, never the user's Run or StartupApproved entries. They check quoted executable paths, registration updates and removal, preservation of other values, Windows-disabled records, and menu labels. For a manual check, enable **Start at login** through the tray, reopen the menu, restart Lunaria, and confirm the check mark persists. Disable it afterward if it was previously off. A real sign-out/sign-in check is needed to establish launch behavior under the user's Windows startup controls.
 
+## macOS
+
+Use `bash macOS/build.sh --test` on a Mac with Xcode. This builds a native AppKit app for the host architecture and runs the packaged executable with `--smoke-test`. Build outputs, Swift modules and temporary fixtures are local to `.tmp/macOS/`. The smoke path uses an offscreen panel, synthesized PNG/JPEG and v1 metadata, and in-memory clipboard output. It never registers shortcuts, orders the panel on screen, changes login items, or opens the real board. The Windows binary and its packaging remain separate.
+
+Offscreen checks cannot establish actual Finder icon order, click-through, Spaces, hotkey conflicts, drag delivery, focus restoration, login launch or clipboard interoperability. With permission on a dedicated test account, manually verify the four placement/edit combinations over Finder and a maximized app, switching Spaces, hide/show, file drop and clipboard round trips, and Start at login after a login cycle. Do not capture a personal desktop or use a real board in test evidence.
+
 ## Release a portable package
 
 Run the normal tests and vet checks above, then package on Windows x64:
