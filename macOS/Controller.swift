@@ -42,7 +42,12 @@ final class Controller: NSObject, NSApplicationDelegate {
     let panel = BoardPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
     let store: Store
     private let testing: Bool
-    var testClipboard: Data?
+    private let privateClipboard: NSPasteboard?
+    var clipboard: NSPasteboard { privateClipboard ?? .general }
+    // Do not query the live pointer in an offscreen test.
+    func pasteLocation() -> CGPoint {
+        testing ? CGPoint(x: 2, y: 2) : canvas.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
+    }
     var testError: Error?
     private let imports = DispatchQueue(label: "Lunaria.imports", qos: .userInitiated)
     private var mode = Mode()
@@ -59,6 +64,11 @@ final class Controller: NSObject, NSApplicationDelegate {
 
     init(store: Store, testing: Bool = false) {
         self.testing = testing
+        #if ISOLATED_DEMO
+        privateClipboard = NSPasteboard.withUniqueName()
+        #else
+        privateClipboard = testing ? NSPasteboard.withUniqueName() : nil
+        #endif
         self.store = store
         super.init()
         canvas.controller = self
@@ -81,13 +91,21 @@ final class Controller: NSObject, NSApplicationDelegate {
             guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw BoardError.alreadyRunning }
             (canvas.board, canvas.rasters) = try store.restore()
+            #if ISOLATED_DEMO
+            // Never displace another instance's shortcuts. Keep the menu usable.
+            do { try registerShortcuts() } catch {
+                for key in shortcuts { UnregisterEventHotKey(key) }
+                shortcuts.removeAll()
+            }
+            #else
             try registerShortcuts()
+            #endif
             status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             if let button = status?.button {
                 let icon = NSImage(named: NSImage.applicationIconName)?.copy() as? NSImage
                 icon?.size = NSSize(width: 18, height: 18)
                 button.image = icon
-                button.toolTip = "Lunaria"
+                button.toolTip = statusTitle
                 button.target = self
                 button.action = #selector(clicked)
                 button.sendAction(on: [.leftMouseUp,.rightMouseUp])
@@ -103,16 +121,20 @@ final class Controller: NSObject, NSApplicationDelegate {
         canvas.finishDrag()
         watcher?.invalidate()
         for key in shortcuts { UnregisterEventHotKey(key) }
+        #if ISOLATED_DEMO
+        clipboard.releaseGlobally()
+        #endif
         if lock >= 0 { close(lock) }
     }
 
-    private func registerShortcuts() throws {
+    func registerShortcuts() throws {
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var key = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
             guard status == noErr else { return status }
+            guard key.signature == 0x4c554e41, key.id == 1 || key.id == 2 else { return OSStatus(eventNotHandledErr) }
             let edit = key.id == 1
             DispatchQueue.main.async {
                 guard let app = NSApp.delegate as? Controller, !app.dialog else { return }
@@ -121,6 +143,8 @@ final class Controller: NSObject, NSApplicationDelegate {
             return noErr
         }, 1, &event, nil, nil)
         guard result == noErr else { throw BoardError.shortcut }
+        // In smoke mode exercise the same local handler without claiming system shortcuts.
+        if testing { return }
         for id in 1...2 {
             let flags = controlKey | optionKey | (id == 2 ? shiftKey : 0)
             var reference: EventHotKeyRef?
@@ -134,7 +158,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     func applicationDidChangeScreenParameters(_ notification: Notification) { apply() }
 
     func focus() {
-        guard mode.editing else { return }
+        guard !testing, mode.editing else { return }
         if !NSApp.isActive {
             previous = NSWorkspace.shared.frontmostApplication
             NSApp.activate(ignoringOtherApps: true)
@@ -193,6 +217,14 @@ final class Controller: NSObject, NSApplicationDelegate {
     @objc func toggleHide() { mode.toggleHide(); apply() }
     @objc private func quit() { NSApp.terminate(nil) }
 
+    private var statusTitle: String {
+        #if ISOLATED_DEMO
+        return shortcuts.isEmpty ? "Lunaria Demo (shortcuts unavailable)" : "Lunaria Demo"
+        #else
+        return "Lunaria"
+        #endif
+    }
+
     @objc private func clicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type != .rightMouseUp && NSApp.currentEvent?.modifierFlags.contains(.control) != true {
             toggleEdit()
@@ -210,14 +242,17 @@ final class Controller: NSObject, NSApplicationDelegate {
         add(mode.editing ? "Finish editing   ⌃⌥L" : "Edit board   ⌃⌥L", #selector(toggleEdit), enabled: !mode.hidden)
         add(mode.floating ? "Return to desktop   ⌃⌥⇧L" : "Float above apps   ⌃⌥⇧L", #selector(togglePlacement), enabled: !mode.hidden)
         add("Hide Lunaria", #selector(toggleHide), checked: mode.hidden)
+        #if !ISOLATED_DEMO
         let state = SMAppService.mainApp.status
         add(state == .requiresApproval ? "Start at login (Approval required)" : "Start at login",
             #selector(login), checked: state == .enabled || state == .requiresApproval)
+        #endif
         menu.addItem(.separator())
         add("Quit", #selector(quit))
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
     }
 
+    #if !ISOLATED_DEMO
     @objc private func login() {
         do {
             let service = SMAppService.mainApp
@@ -225,6 +260,8 @@ final class Controller: NSObject, NSApplicationDelegate {
             else { try service.register() }
         } catch { report(error) }
     }
+
+    #endif
 
     @objc private func choose() {
         guard !mode.hidden else { return }
@@ -252,7 +289,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             slow.cancel()
             DispatchQueue.main.async {
                 self.status?.button?.title = ""
-                self.status?.button?.toolTip = "Lunaria"
+                self.status?.button?.toolTip = self.statusTitle
                 do {
                     let (name, raster) = try result.get()
                     self.canvas.insert(name, raster, at: point)
@@ -282,13 +319,8 @@ final class Controller: NSObject, NSApplicationDelegate {
                 self.copying = false
                 do {
                     let bytes = try result.get()
-                    if self.testing {
-                        self.testClipboard = bytes
-                    } else {
-                        let pasteboard = NSPasteboard.general
-                        pasteboard.clearContents()
-                        guard pasteboard.setData(bytes, forType: .png) else { throw BoardError.copyFailed }
-                    }
+                    self.clipboard.clearContents()
+                    guard self.clipboard.setData(bytes, forType: .png) else { throw BoardError.copyFailed }
                     if request.cut { self.remove(request.file) }
                 } catch { self.report(error) }
             }
@@ -298,7 +330,12 @@ final class Controller: NSObject, NSApplicationDelegate {
     func download(_ file: String) {
         guard let raster = canvas.rasters[file] else { return }
         do {
+            #if ISOLATED_DEMO
+            let folder = store.root.appendingPathComponent("Downloads", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            #else
             let folder = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            #endif
             try store.download(file, type: raster.type, to: folder)
         } catch { report(error) }
     }

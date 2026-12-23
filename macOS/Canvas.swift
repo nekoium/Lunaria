@@ -145,7 +145,9 @@ final class Canvas: NSView {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .command {
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case "v": return receive(.general, at: convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil))
+            case "v":
+                guard let controller else { return false }
+                return receive(controller.clipboard, at: controller.pasteLocation())
             case "c": controller?.copySelection(cut: false); return true
             case "x": controller?.copySelection(cut: true); return true
             default: break
@@ -163,9 +165,13 @@ final class Canvas: NSView {
         }
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { editing ? .copy : [] }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard editing, sender.draggingSourceOperationMask.contains(.copy),
+              sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil else { return [] }
+        return .copy
+    }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard editing else { return false }
+        guard draggingEntered(sender) == .copy else { return false }
         let result = receive(sender.draggingPasteboard, at: convert(sender.draggingLocation, from: nil))
         DispatchQueue.main.async { self.controller?.focus() }
         return result
