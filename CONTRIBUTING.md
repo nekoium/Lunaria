@@ -43,6 +43,14 @@ Keep visible checks brief and announced. Do not minimize or rearrange the user's
 
 Startup registration tests use an isolated per-process registry key, never the user's Run or StartupApproved entries. They check quoted executable paths, registration updates and removal, preservation of other values, Windows-disabled records, and menu labels. For a manual check, enable **Start at login** through the tray, reopen the menu, restart Lunaria, and confirm the check mark persists. Disable it afterward if it was previously off. A real sign-out/sign-in check is needed to establish launch behavior under the user's Windows startup controls.
 
+## macOS
+
+Use `bash macOS/build.sh --test` on a Mac with Xcode. This builds a native AppKit app for the host architecture and runs the packaged executable with `--smoke-test`. Build outputs, Swift modules and temporary fixtures are local to `.tmp/macOS/`. The smoke path uses a hidden NSPanel, synthesized images and v1 metadata, and private, uniquely named NSPasteboards. It dispatches local Carbon events, calls the drag destination with an NSDraggingInfo fixture, sends constructed NSEvents through panel and view handlers, and launches a second process to verify restoration. It never claims global shortcuts, orders the panel on screen, changes login items, or opens the real board. The Windows binary and its packaging remain separate.
+
+For manual checks, `bash macOS/build.sh --demo --test` builds `.tmp/macOS/demo/Lunaria.app` with a separate bundle ID. Keep it in a writable directory. This variant stores its board and downloads in `Demo Board` beside the app, uses a private clipboard for internal round trips, and omits login registration. If the shortcuts are occupied, use the menu bar icon instead. Quit from the menu before moving the folder. Only the standard build can test real clipboard interoperability and login registration.
+
+Offscreen checks cannot establish actual Finder icon order, click-through, Spaces, hotkey conflicts, drag delivery, focus restoration, login launch or clipboard interoperability. With permission on a dedicated test account, manually verify the four placement/edit combinations over Finder and a maximized app, switching Spaces, hide/show, file drop and clipboard round trips, and Start at login after a login cycle. Do not capture a personal desktop or use a real board in test evidence.
+
 ## Release a portable package
 
 Run the normal tests and vet checks above, then package on Windows x64:
