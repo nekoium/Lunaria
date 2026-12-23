@@ -38,6 +38,14 @@ func smokeTest() throws {
         }
         try check(condition(), line: line)
     }
+    let icon = statusIcon()
+    try check(icon.isTemplate && icon.size == NSSize(width: 18, height: 18))
+    guard let data = icon.tiffRepresentation, let pixels = NSBitmapImageRep(data: data) else {
+        throw Failure(line: #line)
+    }
+    try check(pixels.colorAt(x: 3, y: 14)?.alphaComponent == 0)
+    try check(pixels.colorAt(x: 12, y: 9)?.alphaComponent == 1)
+    print("PASS 18pt menu bar template with transparent background")
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent("lunaria-\(UUID().uuidString)", isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)

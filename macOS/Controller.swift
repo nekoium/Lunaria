@@ -30,6 +30,31 @@ enum Source {
     }
 }
 
+// Keep the two seed pods separated by negative space at menu-bar scale.
+func statusIcon() -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+        NSColor.black.setFill()
+        let rear = NSBezierPath()
+        rear.move(to: CGPoint(x: 5.7, y: 10.4))
+        rear.curve(to: CGPoint(x: 2.8, y: 1.6), controlPoint1: .init(x: 0.8, y: 9.3), controlPoint2: .init(x: -0.4, y: 3.9))
+        rear.curve(to: CGPoint(x: 9.3, y: 4), controlPoint1: .init(x: 5, y: 0), controlPoint2: .init(x: 8, y: 1.5))
+        rear.curve(to: CGPoint(x: 5.7, y: 10.4), controlPoint1: .init(x: 7, y: 5.4), controlPoint2: .init(x: 5.7, y: 7.9))
+        rear.fill()
+
+        let front = NSBezierPath()
+        front.move(to: CGPoint(x: 8.9, y: 14.6))
+        front.curve(to: CGPoint(x: 14.9, y: 4.6), controlPoint1: .init(x: 3.5, y: 8.6), controlPoint2: .init(x: 11.3, y: 1.9))
+        front.curve(to: CGPoint(x: 10.3, y: 15), controlPoint1: .init(x: 19.4, y: 7.9), controlPoint2: .init(x: 16, y: 14.7))
+        front.line(to: CGPoint(x: 10, y: 17))
+        front.line(to: CGPoint(x: 8.5, y: 17))
+        front.close()
+        front.fill()
+        return true
+    }
+    image.isTemplate = true
+    return image
+}
+
 private struct CopyRequest {
     let file: String
     let handle: FileHandle
@@ -102,9 +127,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             #endif
             status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             if let button = status?.button {
-                let icon = NSImage(named: NSImage.applicationIconName)?.copy() as? NSImage
-                icon?.size = NSSize(width: 18, height: 18)
-                button.image = icon
+                button.image = statusIcon()
                 button.toolTip = statusTitle
                 button.target = self
                 button.action = #selector(clicked)
